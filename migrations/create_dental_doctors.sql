@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS dental_doctors (
+  doctor_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  first_name VARCHAR(100) NOT NULL,
+  last_name VARCHAR(100) NOT NULL,
+  specialization VARCHAR(150),
+  phone VARCHAR(50),
+  email VARCHAR(255) UNIQUE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
