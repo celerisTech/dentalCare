@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import useAuthStore from "../store/authStore";
 import Header from "../components/Header";
+import AppointmentsPage from "../appointments/page";
 
 const overviewCards = [
   {
@@ -80,10 +81,6 @@ export default function DashboardPage() {
   const displayName = user?.fullName?.trim() || "Valued Member";
   const roleLabel = user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1) : "Patient";
 
-  const handleSignOut = () => {
-    clearUser();
-    router.push("/login");
-  };
 
   return (
     <div>
@@ -100,13 +97,6 @@ export default function DashboardPage() {
               You&apos;re signed in as <span className="font-medium text-slate-700">{roleLabel}</span>. Here&apos;s a quick overview of your dental care journey today.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-white px-5 py-2 text-sm font-medium text-slate-600 shadow-sm transition-all hover:border-slate-300 hover:text-slate-900"
-          >
-            <LogOut className="h-4 w-4" /> Sign out
-          </button>
         </div>
 
         <div className="mt-10 grid gap-6 md:grid-cols-3">
@@ -129,50 +119,7 @@ export default function DashboardPage() {
           ))}
         </div>
 
-        <div className="mt-12 grid gap-6 lg:grid-cols-[2fr_1fr]">
-          <div className="rounded-3xl border border-slate-100 bg-white/70 p-8 shadow-xl shadow-indigo-100/30 backdrop-blur">
-            <h2 className="text-lg font-semibold text-slate-900">Next Steps</h2>
-            <p className="mt-2 text-sm text-slate-500">
-              Stay ahead with these personalized recommendations curated by your dental care team.
-            </p>
-            <div className="mt-6 space-y-5">
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-5 py-4">
-                <p className="text-sm font-medium text-slate-700">Whitening touch-up recommended</p>
-                <p className="mt-1 text-xs text-slate-500">Based on your last visit, schedule a follow-up within 30 days.</p>
-              </div>
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-5 py-4">
-                <p className="text-sm font-medium text-slate-700">Insurance claim in review</p>
-                <p className="mt-1 text-xs text-slate-500">We&apos;ll notify you once the insurer confirms the reimbursement.</p>
-              </div>
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 px-5 py-4">
-                <p className="text-sm font-medium text-slate-700">Preventive care tips</p>
-                <p className="mt-1 text-xs text-slate-500">Read our curated guide to maintain gum health between visits.</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-3xl border border-slate-100 bg-white/80 p-8 shadow-lg shadow-indigo-100/30 backdrop-blur">
-            <h2 className="text-lg font-semibold text-slate-900">Quick Actions</h2>
-            <p className="mt-2 text-sm text-slate-500">Access essential tools tailored for {roleLabel.toLowerCase()}s.</p>
-            <div className="mt-6 space-y-4">
-              {quickActions.map((action) => (
-                <Link
-                  key={action.title}
-                  href={action.href}
-                  className="flex items-start gap-4 rounded-2xl border border-slate-100 bg-white px-5 py-4 text-left text-sm text-slate-600 transition-all hover:border-indigo-200 hover:bg-indigo-50/80 hover:text-indigo-700"
-                >
-                  <div className="mt-1 rounded-xl bg-indigo-500/10 p-3 text-indigo-600">
-                    <action.icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-slate-800">{action.title}</p>
-                    <p className="mt-1 text-xs text-slate-500">{action.description}</p>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
+        <AppointmentsPage />
       </div>
     </div>
     </div>

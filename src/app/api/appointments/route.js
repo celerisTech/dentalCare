@@ -8,11 +8,27 @@ function parseInteger(value) {
 
 function normalizeDateTime(value) {
   if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return null;
+  // Accept common patterns and normalize to 'YYYY-MM-DD HH:mm:ss' in local time without UTC shift
+  if (typeof value === "string") {
+    const v = value.trim().replace("T", " ");
+    // Matches 'YYYY-MM-DD HH:mm[:ss]'
+    const m = v.match(/^(\d{4}-\d{2}-\d{2})\s(\d{2}):(\d{2})(?::(\d{2}))?$/);
+    if (m) {
+      const [, datePart, hh, mm, ss] = m;
+      const sec = ss ?? "00";
+      return `${datePart} ${hh}:${mm}:${sec}`;
+    }
   }
-  return date.toISOString().slice(0, 19).replace("T", " ");
+  // Fallback: try Date, but format back to local 'YYYY-MM-DD HH:mm:ss' (not UTC ISO)
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const da = String(d.getDate()).padStart(2, "0");
+  const h = String(d.getHours()).padStart(2, "0");
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  const s = String(d.getSeconds()).padStart(2, "0");
+  return `${y}-${mo}-${da} ${h}:${mi}:${s}`;
 }
 
 export async function GET(request) {
@@ -65,10 +81,23 @@ export async function GET(request) {
 }
 
 function addMinutes(dateString, minutes) {
-  const date = new Date(dateString);
-  if (Number.isNaN(date.getTime())) return null;
-  date.setMinutes(date.getMinutes() + minutes);
-  return date.toISOString().slice(0, 19).replace("T", " ");
+  // dateString expected 'YYYY-MM-DD HH:mm[:ss]'
+  if (!dateString) return null;
+  const normalized = normalizeDateTime(dateString);
+  if (!normalized) return null;
+  const m = normalized.match(/^(\d{4}-\d{2}-\d{2})\s(\d{2}):(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const [, datePart, hh, mm, ss] = m;
+  const d = new Date(`${datePart}T${hh}:${mm}:${ss}`); // local time
+  if (Number.isNaN(d.getTime())) return null;
+  d.setMinutes(d.getMinutes() + minutes);
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, "0");
+  const da = String(d.getDate()).padStart(2, "0");
+  const h = String(d.getHours()).padStart(2, "0");
+  const mi = String(d.getMinutes()).padStart(2, "0");
+  const s = String(d.getSeconds()).padStart(2, "0");
+  return `${y}-${mo}-${da} ${h}:${mi}:${s}`;
 }
 
 async function doctorHasConflict({ doctorId, start, end }) {

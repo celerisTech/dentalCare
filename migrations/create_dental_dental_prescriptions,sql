@@ -1,0 +1,28 @@
+CREATE TABLE dental_prescriptions (
+  prescription_id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  patient_id      INT UNSIGNED NOT NULL,
+  doctor_id       INT UNSIGNED NOT NULL,
+  appointment_id  INT UNSIGNED NULL, -- link to a specific visit if available
+
+  diagnosis       TEXT NULL,
+  patient_summary TEXT NULL,           -- clinical summary/assessment
+  advice          TEXT NULL,           -- general advice/instructions
+
+  follow_up_date  DATE NULL,
+  status          ENUM('draft','issued','void') NOT NULL DEFAULT 'issued',
+
+  -- Single image (if you only need one). If you need multiple, see dental_prescription_files below.
+  prescription_image_url VARCHAR(512) NULL,
+
+  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+  CONSTRAINT fk_presc_patient  FOREIGN KEY (patient_id)     REFERENCES dental_users(user_id),
+  CONSTRAINT fk_presc_doctor   FOREIGN KEY (doctor_id)      REFERENCES dental_doctors(doctor_id),
+  CONSTRAINT fk_presc_appt     FOREIGN KEY (appointment_id) REFERENCES dental_patient_appointments(appointment_id)
+    ON DELETE SET NULL,
+
+  INDEX idx_presc_patient_created (patient_id, created_at),
+  INDEX idx_presc_doctor_created  (doctor_id, created_at),
+  INDEX idx_presc_appt            (appointment_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
