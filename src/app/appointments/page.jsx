@@ -7,7 +7,9 @@ import {
   CalendarPlus,
   Clock,
   Loader2,
+  Mail,
   NotebookPen,
+  Phone,
   Search,
   User2,
   X,
@@ -32,7 +34,7 @@ const STATUS_CLASSES = {
 
 const TYPE_LABELS = {
   consultation: "Consultation",
-  follow_up: "Follow-up",
+  follow_up: "Follow up",
   procedure: "Procedure",
   emergency: "Emergency",
 };
@@ -40,7 +42,7 @@ const TYPE_LABELS = {
 const INITIAL_FORM_VALUES = {
   date: "",
   time: "",
-  appointmentType: "consultation",
+  appointmentType: "Consultation",
   doctorId: "",
   notes: "",
 };
@@ -81,9 +83,33 @@ const toSlotIso = (dateInput) => {
 };
 
 const makeSlotKey = (doctorId, dateInput) => {
-  const slotIso = toSlotIso(dateInput);
-  if (!doctorId || !slotIso) return null;
-  return `${doctorId}-${slotIso}`;
+  if (!doctorId || !dateInput) return null;
+
+  const normalize = (value) => {
+    if (!value) return null;
+
+    if (value instanceof Date) {
+      return format(value, "yyyy-MM-dd'T'HH:mm");
+    }
+
+    if (typeof value === "string") {
+      const normalized = value.replace(" ", "T");
+      if (normalized.length >= 16) {
+        return normalized.slice(0, 16);
+      }
+
+      const parsed = parseDate(normalized);
+      if (!parsed) return null;
+      return format(parsed, "yyyy-MM-dd'T'HH:mm");
+    }
+
+    return null;
+  };
+
+  const slotKey = normalize(dateInput);
+  if (!slotKey) return null;
+
+  return `${doctorId}-${slotKey}`;
 };
 
 const generateTimeSlots = (dateString) => {
@@ -147,6 +173,7 @@ export default function AppointmentsPage() {
   const [loadingDoctors, setLoadingDoctors] = useState(false);
   const [doctorAvailability, setDoctorAvailability] = useState({});
   const [selectedPatientId, setSelectedPatientId] = useState(null);
+  const [bookedSlots, setBookedSlots] = useState([]);
 
   const role = user?.role ?? "patient";
   const userId = user?.userId ?? null;
@@ -230,13 +257,21 @@ export default function AppointmentsPage() {
       }
 
       const data = await response.json();
+      console.log(data.appointments);
       setAppointments(data?.appointments ?? []);
+      
     } catch (err) {
       setError(err.message || "Unable to fetch appointments");
     } finally {
       setLoading(false);
     }
   }, [role, userId]);
+
+  const bookedAppointments = async () => {
+    const res = await fetch('/api/appointments')
+    const data = await res.json()
+    setBookedSlots(data.appointments)
+  }
 
   const loadDoctors = useCallback(async () => {
     if (role !== "patient") return;
@@ -263,28 +298,33 @@ export default function AppointmentsPage() {
   useEffect(() => {
     loadAppointments();
     loadDoctors();
-  }, [loadAppointments, loadDoctors]);
+    bookedAppointments();
+;  }, [loadAppointments, loadDoctors]);
 
   useEffect(() => {
     const availabilityMap = {};
-    
-    appointments.forEach((appointment) => {
-      if (
-        !appointment.doctorId ||
-        !appointment.appointmentStart ||
-        ["cancelled", "no_show"].includes((appointment.status || "").toLowerCase())
-      ) {
+
+    const registerSlot = (appointment) => {
+      if (!appointment?.doctorId || !appointment?.appointmentStart) {
         return;
       }
-      
+
+      const status = String(appointment.status || "").toLowerCase();
+      if (["cancelled", "no_show"].includes(status)) {
+        return;
+      }
+
       const key = makeSlotKey(appointment.doctorId, appointment.appointmentStart);
       if (key) {
         availabilityMap[key] = true;
       }
-    });
-    
+    };
+
+    bookedSlots.forEach(registerSlot);
+    appointments.forEach(registerSlot);
+
     setDoctorAvailability(availabilityMap);
-  }, [appointments]);
+  }, [appointments, bookedSlots]);
 
   // Lock body scroll while modal is open to prevent background scroll
   useEffect(() => {
@@ -322,6 +362,9 @@ export default function AppointmentsPage() {
 
       const searchFields = [
         appointment.patientName,
+        appointment.patientEmail,
+        appointment.patientPhone,
+        appointment.patientPhone ? appointment.patientPhone.replace(/\D+/g, "") : null,
         appointment.doctorFirstName,
         appointment.doctorLastName,
         appointment.notes,
@@ -436,6 +479,8 @@ export default function AppointmentsPage() {
           notes: formValues.notes.trim() || null,
         };
 
+        console.log(payload);
+
         const response = await fetch("/api/appointments", {
           method: "POST",
           headers: {
@@ -448,6 +493,11 @@ export default function AppointmentsPage() {
 
         if (!response.ok) {
           throw new Error(data?.message || `Failed to create appointment: ${response.status}`);
+        }
+
+        const slotKey = makeSlotKey(selectedDoctorId, appointmentStart);
+        if (slotKey) {
+          setDoctorAvailability((prev) => ({ ...prev, [slotKey]: true }));
         }
 
         handleCloseForm();
@@ -504,15 +554,31 @@ export default function AppointmentsPage() {
             <span className="text-sm text-slate-400">
               {formatDateTime(appointment.appointmentStart)}
             </span>
-            <span>
-              
-            </span>
           </div>
           <div className="mt-3 text-sm text-slate-600">
             <div className="font-semibold text-slate-900">
-              {role === "doctor"
+            {appointment.patientName ?? "Patient"}
+            </div>
+            <div className="mt-2 flex flex-col gap-1 text-xs text-slate-500 sm:flex-row sm:flex-wrap sm:items-center">
+              <span className="inline-flex items-center gap-2">
+                <User2 className="h-3.5 w-3.5 text-indigo-500" />
+                
+                {role === "doctor"
                 ? `${appointment.patientName ?? "Patient"}`
                 : `${appointment.doctorFirstName ?? "Doctor"} ${appointment.doctorLastName ?? ""}`}
+              </span>
+              {appointment.patientEmail && (
+                <span className="inline-flex items-center gap-2">
+                  <Mail className="h-3.5 w-3.5 text-indigo-500" />
+                  {appointment.patientEmail}
+                </span>
+              )}
+              {appointment.patientPhone && (
+                <span className="inline-flex items-center gap-2">
+                  <Phone className="h-3.5 w-3.5 text-indigo-500" />
+                  {appointment.patientPhone}
+                </span>
+              )}
             </div>
             {appointment.notes && (
               <p className="mt-1 text-xs text-slate-500">
@@ -544,16 +610,26 @@ export default function AppointmentsPage() {
     return timeSlots.map((slot) => {
       const status = slotStatuses.get(slot.value) ?? "available";
       const isSelected = formValues.time === slot.value;
+      const isBooked = status === "booked";
+      const isPast = status === "past";
       const isDisabled = status !== "available";
-      
+
       const baseClasses = "w-full rounded-xl border px-3 py-2 text-xs font-semibold transition-all focus:outline-none";
       const stateClasses = isDisabled
-        ? status === "booked"
+        ? isBooked
           ? "border-slate-300 bg-slate-200 text-slate-500 cursor-not-allowed"
+          : isPast
+          ? "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
           : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
         : isSelected
         ? "border-slate-300 bg-slate-100 text-slate-700 shadow-sm"
         : "border-emerald-200 bg-emerald-50 text-emerald-600 hover:border-emerald-300 hover:bg-emerald-100";
+
+      const label = isBooked
+        ? `${slot.label} • Booked`
+        : isPast
+        ? `${slot.label} • Past`
+        : slot.label;
 
       return (
         <button
@@ -562,8 +638,9 @@ export default function AppointmentsPage() {
           onClick={() => handleTimeSlotSelect(slot.value)}
           disabled={isDisabled}
           className={`${baseClasses} ${stateClasses}`}
+          title={isBooked ? "Slot already booked" : isPast ? "Slot in the past" : undefined}
         >
-          {slot.label}
+          {label}
         </button>
       );
     });
@@ -576,9 +653,6 @@ export default function AppointmentsPage() {
           {/* Header Section */}
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div>
-              <span className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold uppercase tracking-[0.35em] text-slate-400 shadow-sm">
-                <CalendarCheck className="h-4 w-4" /> Your Appointments
-              </span>
               <h1 className="mt-6 text-3xl font-semibold text-slate-900">
                 Manage your visits
               </h1>
@@ -608,7 +682,7 @@ export default function AppointmentsPage() {
                     name="search"
                     value={filters.search}
                     onChange={handleFilterChange}
-                    placeholder="Search by patient, doctor, or notes"
+                    placeholder="Search by patient, doctor, email, or phone"
                     className="w-full bg-transparent text-sm text-slate-600 focus:outline-none"
                   />
                 </div>
@@ -852,10 +926,10 @@ export default function AppointmentsPage() {
                   onChange={handleFormChange}
                   className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm text-slate-600 shadow-inner focus:border-indigo-400 focus:outline-none"
                 >
-                  <option value="consultation">Consultation</option>
-                  <option value="follow_up">Follow-up</option>
-                  <option value="procedure">Procedure</option>
-                  <option value="emergency">Emergency</option>
+                  <option value="Consultation">Consultation</option>
+                  <option value="Follow up">Follow up</option>
+                  <option value="Procedure">Procedure</option>
+                  <option value="Emergency">Emergency</option>
                 </select>
               </div>
 

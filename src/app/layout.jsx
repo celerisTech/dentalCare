@@ -1,5 +1,6 @@
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import Footer from "./components/Footer";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -13,7 +14,9 @@ const geistMono = Geist_Mono({
 
 export const metadata = {
   title: "Gobi Dental Centre",
-  icon: '/vercel.ico',
+  icons: {
+    icon: "/logo.ico",
+  },
 };
 
 export default function RootLayout({ children }) {
@@ -24,6 +27,7 @@ export default function RootLayout({ children }) {
       >
         {children}
       </body>
+      <Footer />
     </html>
   );
 }

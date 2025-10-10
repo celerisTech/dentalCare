@@ -157,6 +157,7 @@ export async function POST(request) {
       advice = null,
       followUpDate = null, // 'YYYY-MM-DD'
       status = "issued",
+      appointmentStatus = "completed",
       items = [],
     } = body || {};
     if (!patientId || !doctorId || !appointmentId) {
@@ -229,14 +230,28 @@ export async function POST(request) {
           ]
         );
 
-        await query(
-          `UPDATE dental_patient_appointments
-             SET status = ?
-           WHERE appointment_id = ?`,
-          ["completed", appointmentId]
-        );
       }
     }
+
+    // Update appointment status based on provided value (validated)
+    const allowedStatuses = new Set([
+      "scheduled",
+      "completed",
+      "cancelled",
+      "no_show",
+      "rescheduled",
+    ]);
+    const normalizedStatus = (appointmentStatus || "").toString().toLowerCase();
+    const finalAppointmentStatus = allowedStatuses.has(normalizedStatus)
+      ? normalizedStatus
+      : "completed";
+
+    await query(
+      `UPDATE dental_patient_appointments
+         SET status = ?
+       WHERE appointment_id = ?`,
+      [finalAppointmentStatus, appointmentId]
+    );
 
     return NextResponse.json({ message: "Prescription created", prescriptionId }, { status: 201 });
   } catch (err) {

@@ -44,29 +44,29 @@ export async function GET(request) {
 
     const [rows] = await query(
       `SELECT
-         a.appointment_id AS appointmentId,
-         a.patient_id AS patientId,
-         a.doctor_id AS doctorId,
-         a.appointment_start AS appointmentStart,
-         a.appointment_end AS appointmentEnd,
-         a.appointment_type AS appointmentType,
-         a.status,
-         a.notes,
-         a.created_at AS createdAt,
-         a.updated_at AS updatedAt,
-         u.full_name AS patientName,
-         u.email AS patientEmail,
-         u.phone AS patientPhone,
-         d.first_name AS doctorFirstName,
-         d.last_name AS doctorLastName,
-         d.specialization AS doctorSpecialization
-       FROM dental_patient_appointments a
-       LEFT JOIN dental_users u ON a.patient_id = u.user_id
-       LEFT JOIN dental_doctors d ON a.doctor_id = d.doctor_id
-       WHERE (? IS NULL OR a.patient_id = ?)
-         AND (? IS NULL OR a.doctor_id = ?)
-         AND (? IS NULL OR a.status = ?)
-       ORDER BY a.appointment_start ASC`,
+  a.appointment_id AS appointmentId,
+  a.patient_id AS patientId,
+  a.doctor_id AS doctorId,
+  DATE_FORMAT(a.appointment_start, '%Y-%m-%d %H:%i:%s') AS appointmentStart,
+  DATE_FORMAT(a.appointment_end, '%Y-%m-%d %H:%i:%s') AS appointmentEnd,
+  a.appointment_type AS appointmentType,
+  a.status,
+  a.notes,
+  a.created_at AS createdAt,
+  a.updated_at AS updatedAt,
+  u.full_name AS patientName,
+  u.email AS patientEmail,
+  u.phone AS patientPhone,
+  d.first_name AS doctorFirstName,
+  d.last_name AS doctorLastName,
+  d.specialization AS doctorSpecialization
+FROM dental_patient_appointments a
+LEFT JOIN dental_users u ON a.patient_id = u.user_id
+LEFT JOIN dental_doctors d ON a.doctor_id = d.doctor_id
+WHERE (? IS NULL OR a.patient_id = ?)
+  AND (? IS NULL OR a.doctor_id = ?)
+  AND (? IS NULL OR a.status = ?)
+ORDER BY a.appointment_start ASC`,
       [patientId, patientId, doctorId, doctorId, status, status]
     );
 
@@ -209,7 +209,14 @@ export async function POST(request) {
 export async function PATCH(request) {
   try {
     const body = await request.json();
-    const { appointmentId, status, appointmentStart, appointmentEnd, notes, doctorId } = body ?? {};
+    const {
+      appointmentId,
+      status,
+      appointmentStart,
+      appointmentEnd,
+      notes,
+      doctorId,
+    } = body ?? {};
 
     if (!appointmentId) {
       return NextResponse.json(
@@ -287,7 +294,11 @@ export async function PATCH(request) {
       doctorIdForConflict = doctorId;
     }
 
-    if (doctorIdForConflict && normalizedStartForConflict && normalizedEndForConflict) {
+    if (
+      doctorIdForConflict &&
+      normalizedStartForConflict &&
+      normalizedEndForConflict
+    ) {
       const hasConflict = await doctorHasConflict({
         doctorId: doctorIdForConflict,
         start: normalizedStartForConflict,

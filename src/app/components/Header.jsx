@@ -146,7 +146,7 @@ const Header = ({ onBookAppointment }) => {
               ) : (
                 <div>
                   <button
-                    onClick={onBookAppointment}
+                    onClick={() => router.push("/dashboard")}
                     className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-3 rounded-full font-semibold shadow-lg hover:from-blue-700 hover:to-blue-800 transform hover:scale-105 transition-all duration-300"
                   >
                     Book Appointment
@@ -220,27 +220,37 @@ const Header = ({ onBookAppointment }) => {
                 >
                   Contact
                 </button>
-                <button
-                  onClick={onBookAppointment}
-                  className="mx-4 bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-3 rounded-full font-semibold text-center"
-                >
-                  Book Appointment
-                </button>
                 {user ? (
+                <div>
+                  <button
+                    onClick={() => router.push("/dashboard")}
+                    className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-3 rounded-full font-semibold shadow-lg hover:from-blue-700 hover:to-blue-800 transform hover:scale-105 transition-all duration-300"
+                  >
+                    Dashboard
+                  </button>
                   <button
                     onClick={() => handleLogout()}
                     className="mx-4 bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-3 rounded-full font-semibold text-center"
                   >
                     Logout
                   </button>
-                ) : (
+                </div>
+              ) : (
+                <div>
+                  <button
+                    onClick={() => router.push('/dashboard')}
+                    className="bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-3 rounded-full font-semibold shadow-lg hover:from-blue-700 hover:to-blue-800 transform hover:scale-105 transition-all duration-300"
+                  >
+                    Book Appointment
+                  </button>
                   <button
                     onClick={() => router.push("/login")}
                     className="mx-4 bg-gradient-to-r from-blue-600 to-blue-700 text-white px-6 py-3 rounded-full font-semibold text-center"
                   >
                     Login
                   </button>
-                )}
+                </div>
+              )}
               </div>
             </div>
           )}

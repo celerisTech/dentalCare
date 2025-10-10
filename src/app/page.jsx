@@ -10,10 +10,7 @@ import Gallery from "./components/Gallery";
 import Contact from "./components/Contact";
 import Footer from "./components/Footer";
 import Header from "./components/Header";
-import BookAppointment from "./components/BookAppointment";
-import DoctorDashboard from "./components/doctorDashboard";
 import { useState } from "react";
-import HeroImage from "../../public/Hero.png";
 
 
 export default function Home() {
@@ -29,8 +26,7 @@ export default function Home() {
       <Gallery />
       <Reviews />
       <Contact />
-      <DoctorDashboard/>
-      <Footer />
+      {/* <Footer /> */}
     </div>
   );
 }

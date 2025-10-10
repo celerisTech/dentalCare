@@ -1,346 +1,377 @@
+
 "use client";
-
-import React, { useState, useTransition } from "react";
-import Link from "next/link";
-import { Eye, EyeOff, ShieldCheck, Sparkles, Users } from "lucide-react";
-import Header from "../components/Header";
+import { useState, useEffect, useRef } from "react";
+import axios from "axios";
+import toast, { Toaster } from "react-hot-toast";
 import { useRouter } from "next/navigation";
+import Header from "../components/Header";
 
-const SignupPage = () => {
-  const [formData, setFormData] = useState({
+export default function SignupPage() {
+  const router = useRouter();
+  const [step, setStep] = useState(1); // 1 = details, 2 = OTP
+  const [loading, setLoading] = useState(false);
+  const [otpInputs, setOtpInputs] = useState(["", "", "", ""]);
+  const otpRefs = useRef([]);
+  const [form, setForm] = useState({
     firstName: "",
     lastName: "",
     email: "",
     phone: "",
-    password: "",
-    confirmPassword: "",
+    otp: "",
   });
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [isPending, startTransition] = useTransition();
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const router = useRouter();
 
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+  // Initialize OTP refs
+  useEffect(() => {
+    otpRefs.current = otpRefs.current.slice(0, 4);
+  }, []);
+
+  const handleChange = (e) => {
+    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    setError("");
-    setSuccess("");
+  // OTP Auto-fill handling
+  const handleOtpChange = (index, value) => {
+    if (!/^\d?$/.test(value)) return; // Only allow numbers
 
-    if (formData.password !== formData.confirmPassword) {
-      setError("Passwords do not match");
-      return;
+    const newOtpInputs = [...otpInputs];
+    newOtpInputs[index] = value;
+    setOtpInputs(newOtpInputs);
+
+    // Auto-focus next input
+    if (value && index < 3) {
+      otpRefs.current[index + 1]?.focus();
     }
 
-    startTransition(async () => {
-      try {
-        const response = await fetch("/api/user/signup", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            firstName: formData.firstName.trim(),
-            lastName: formData.lastName.trim(),
-            email: formData.email.trim().toLowerCase(),
-            phone: formData.phone.trim(),
-            password: formData.password,
-          }),
-        });
+    // Update form.otp
+    const otpValue = newOtpInputs.join("");
+    setForm((prev) => ({ ...prev, otp: otpValue }));
+  };
 
-        if (!response.ok) {
-          const { message } = await response.json();
-          throw new Error(message || "Failed to create account");
-        }
+  const handleKeyDown = (index, e) => {
+    if (e.key === "Backspace" && !otpInputs[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
 
-        setSuccess("Account created successfully! You can now log in.");
-        setFormData({
-          firstName: "",
-          lastName: "",
-          email: "",
-          phone: "",
-          password: "",
-          confirmPassword: "",
-        });
-        router.push('/login')
-      } catch (err) {
-        setError(err.message || "Something went wrong during signup");
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const pastedData = e.clipboardData.getData("text").slice(0, 4); // 4 digits now
+    if (/^\d+$/.test(pastedData)) {
+      const pastedArray = pastedData.split("");
+      const newOtpInputs = [...otpInputs];
+      pastedArray.forEach((digit, index) => {
+        if (index < 4) newOtpInputs[index] = digit; // 4 digits limit
+      });
+      setOtpInputs(newOtpInputs);
+      setForm((prev) => ({ ...prev, otp: newOtpInputs.join("") }));
+
+      // Focus the next empty input or last input
+      const nextIndex = Math.min(pastedData.length, 3); // last index is 3
+      otpRefs.current[nextIndex]?.focus();
+    }
+  };
+
+  // Email validation
+  const isValidEmail = (email) => {
+    if (!email) return true; // Email is optional
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    return emailRegex.test(email);
+  };
+
+  // Phone validation
+  const isValidPhone = (phone) => {
+    return phone.length === 10 && /^\d+$/.test(phone);
+  };
+
+  // Step 1: Check phone, send OTP
+  const handleSendOtp = async () => {
+    // Validate required fields
+    if (!form.firstName.trim()) {
+      return toast.error("First name is required");
+    }
+    
+    if (!form.phone.trim()) {
+      return toast.error("Phone number is required");
+    }
+
+    // Validate phone format
+    if (!isValidPhone(form.phone)) {
+      return toast.error("Please enter a valid 10-digit phone number");
+    }
+
+    // Validate email if provided
+    if (form.email && !isValidEmail(form.email)) {
+      return toast.error("Please enter a valid email address");
+    }
+
+    setLoading(true);
+
+    try {
+      // 1️⃣ Check if phone already exists
+      const checkRes = await axios.post("/api/users/check-phone", { mobile: form.phone.trim() });
+      if (checkRes.data.exists) {
+        toast.error("Mobile already registered. Please login.");
+        return;
       }
-    });
+
+      // 2️⃣ Send OTP
+      const otpRes = await axios.post("/api/users/send-otp", { mobile: form.phone.trim() });
+      if (otpRes.data.success) {
+        toast.success("OTP sent successfully!");
+        setStep(2);
+      } else {
+        toast.error(otpRes.data.error || "Failed to send OTP");
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error("Error sending OTP");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Step 2: Verify OTP and register
+  const handleVerifyOtp = async () => {
+    if (!form.phone.trim()) return toast.error("Phone number missing");
+    if (form.otp.length !== 4) return toast.error("Enter complete 4-digit OTP");
+    setLoading(true);
+
+    try {
+      // Verify OTP
+      const verifyRes = await axios.post("/api/users/verify-otp", {
+        mobile: form.phone.trim(),
+        otp: form.otp.trim(),
+      });
+
+      if (verifyRes.data.success && verifyRes.data.otpVerified) {
+        toast.success("OTP verified! Registering user...");
+
+        // Signup user
+        const signupRes = await axios.post("/api/users/signup", {
+          firstName: form.firstName.trim(),
+          lastName: form.lastName?.trim() || null, // optional
+          email: form.email?.trim() || null, // optional
+          phone: form.phone.trim(),
+        });
+
+        if (signupRes.data.success) {
+          toast.success("Signup successful! Redirecting to login...");
+          // Redirect immediately after toast
+          router.push("/login");
+        } else {
+          toast.error(signupRes.data.error || "Signup failed");
+        }
+      } else {
+        toast.error(verifyRes.data.error || "Invalid OTP");
+      }
+    } catch (err) {
+      console.error(err.response?.data || err);
+      toast.error(err.response?.data?.error || "OTP verification failed");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div>
       <Header />
-      <div className="relative min-h-screen overflow-hidden bg-white-50">
-        <div className="pointer-events-none absolute inset-0 opacity-60" />
-        <div className="pointer-events-none absolute inset-0 bg-white" />
-        <div className="pointer-events-none absolute inset-0 bg-white/5" />
+      <div className="min-h-screen flex items-center justify-center p-4 bg-[url('/bg2.JPG')]">
+      <Toaster 
+        position="top-center"
+        toastOptions={{
+          duration: 4000,
+          style: {
+            background: '#363636',
+            color: '#fff',
+          },
+        }}
+      />
+      
+      <div className="bg-white shadow-2xl rounded-3xl p-6 md:p-8 w-full max-w-md border border-blue-100">
+        {/* Medical Branding */}
+        <div className="text-center mb-6">
+          <div className="w-16 h-16 bg-gradient-to-r from-blue-500 to-teal-500 rounded-full flex items-center justify-center mx-auto mb-4">
+            <svg className="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2v16z" />
+            </svg>
+          </div>
+          <h2 className="text-2xl md:text-3xl font-bold text-gray-800">
+            {step === 1 ? "Create Account" : "Verify OTP"}
+          </h2>
+          <p className="text-gray-600 mt-2 text-sm md:text-base">
+            {step === 1 ? "Join our medical community" : "Enter verification code"}
+          </p>
+        </div>
 
-        <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-16">
-          <div className="w-full max-w-5xl grid grid-cols-1 overflow-hidden rounded-[32px] border border-white/10 bg-white/5 backdrop-blur-xl shadow-[0_40px_80px_rgba(15,23,42,0.6)] lg:grid-cols-2">
-            <div className="hidden flex-col justify-between bg-gradient-to-br from-cyan-500/20 via-slate-900/60 to-indigo-500/30 p-12 text-white lg:flex">
+        {step === 1 ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
               <div>
-                <span className="inline-flex items-center gap-2 rounded-full bg-blue-600 px-4 py-2 text-sm uppercase tracking-[0.35em] text-cyan-100">
-                  <Sparkles className="h-4 w-4" /> Premium Care
-                </span>
-                <h2 className="mt-8 text-4xl font-semibold leading-tight">
-                  Experience elite dental care tailored for you.
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-slate-100/90">
-                  Sign up to access exclusive patient services, manage your
-                  visits effortlessly, and receive personalised wellness
-                  insights from our specialists.
-                </p>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  First Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  name="firstName"
+                  placeholder="John"
+                  value={form.firstName}
+                  onChange={handleChange}
+                  className="w-full p-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200 text-gray-800"
+                  required
+                />
               </div>
-
-              <div className="space-y-6">
-                <div className="flex items-center gap-4">
-                  <div className="rounded-2xl bg-white/10 p-3">
-                    <ShieldCheck className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium">Trusted Expertise</h3>
-                    <p className="text-sm text-slate-100/80">
-                      Board-certified specialists with advanced clinical
-                      experience.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="rounded-2xl bg-white/10 p-3">
-                    <Users className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium">Concierge Support</h3>
-                    <p className="text-sm text-slate-100/80">
-                      Dedicated coordinators to personalise every step of your
-                      visit.
-                    </p>
-                  </div>
-                </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Last Name
+                </label>
+                <input
+                  type="text"
+                  name="lastName"
+                  placeholder="Doe"
+                  value={form.lastName}
+                  onChange={handleChange}
+                  className="w-full p-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200 text-gray-800"
+                />
               </div>
             </div>
 
-            <div className="relative overflow-hidden bg-white/95 px-8 py-10 lg:px-12 lg:py-14">
-              <div className="absolute inset-0 -z-10 bg-white" />
-              <div className="mx-auto max-w-md">
-                <div className="text-center">
-                  <h1 className="text-3xl font-semibold text-slate-900">
-                    Create your account
-                  </h1>
-                  <p className="mt-3 text-sm text-slate-500">
-                    Join the Gobi Dental premium experience tailored to your
-                    lifestyle.
-                  </p>
-                </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Email
+              </label>
+              <input
+                type="email"
+                name="email"
+                placeholder="john.doe@example.com"
+                value={form.email}
+                onChange={handleChange}
+                className="w-full p-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200 text-gray-800"
+              />
+              {form.email && !isValidEmail(form.email) && (
+                <p className="text-red-500 text-xs mt-1">Please enter a valid email address</p>
+              )}
+            </div>
 
-                <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-                  <div className="flex flex-col gap-4 md:flex-row">
-                    <div className="flex-1">
-                      <label
-                        className="mb-1 block text-sm font-medium text-black"
-                        htmlFor="firstName"
-                      >
-                        First Name
-                      </label>
-                      <input
-                        id="firstName"
-                        name="firstName"
-                        type="text"
-                        value={formData.firstName}
-                        onChange={handleChange}
-                        required
-                        className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                        placeholder="First Name"
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <label
-                        className="mb-1 block text-sm font-medium text-black"
-                        htmlFor="lastName"
-                      >
-                        Last Name
-                      </label>
-                      <input
-                        id="lastName"
-                        name="lastName"
-                        type="text"
-                        value={formData.lastName}
-                        onChange={handleChange}
-                        className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                        placeholder="Last Name"
-                      />
-                    </div>
-                  </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Phone Number <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="tel"
+                name="phone"
+                placeholder="9876543210"
+                value={form.phone}
+                onChange={(e) => {
+                  const value = e.target.value.replace(/\D/g, ""); // remove non-digits
+                  if (value.length <= 10) setForm({ ...form, phone: value });
+                }}
+                className="w-full p-3 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200 text-gray-800"
+                required
+              />
+              {form.phone && !isValidPhone(form.phone) && (
+                <p className="text-red-500 text-xs mt-1">Please enter a valid 10-digit phone number</p>
+              )}
+            </div>
 
-                  <div>
-                    <label
-                      className="mb-1 block text-sm font-medium text-black"
-                      htmlFor="email"
-                    >
-                      Email Address
-                    </label>
-                    <input
-                      id="email"
-                      name="email"
-                      type="email"
-                      value={formData.email}
-                      onChange={handleChange}
-                      required
-                      className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                      placeholder="you@example.com"
-                    />
-                  </div>
+            <button
+              onClick={handleSendOtp}
+              disabled={loading || !form.firstName.trim() || !form.phone.trim() || !isValidPhone(form.phone) || (form.email && !isValidEmail(form.email))}
+              className="w-full bg-gradient-to-r from-blue-500 to-teal-500 text-white p-4 rounded-xl font-semibold hover:from-blue-600 hover:to-teal-600 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {loading ? (
+                <span className="flex items-center justify-center">
+                  <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                  </svg>
+                  Processing...
+                </span>
+              ) : (
+                "Send OTP"
+              )}
+            </button>
 
-                  <div>
-                    <label
-                      className="mb-1 block text-sm font-medium text-black"
-                      htmlFor="phone"
-                    >
-                      Mobile Number
-                    </label>
-                    <input
-                      id="phone"
-                      name="phone"
-                      type="tel"
-                      value={formData.phone}
-                      onChange={handleChange}
-                      required
-                      pattern="^[0-9]{10,15}$"
-                      className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                      placeholder="Enter your mobile number"
-                    />
-                    <p className="mt-1 text-xs text-slate-400">
-                      Include country code if outside India.
-                    </p>
-                  </div>
+            <p className="text-center mt-4 text-sm text-gray-600">
+              Already have an account?{" "}
+              <span
+                onClick={() => router.push("/login")}
+                className="text-blue-600 cursor-pointer font-semibold hover:text-blue-700 underline transition-colors duration-200"
+              >
+                Login here
+              </span>
+            </p>
 
-                  <div className="flex flex-col gap-4 md:flex-row">
-                    <div className="flex-1">
-                      <label
-                        className="mb-1 block text-sm font-medium text-black"
-                        htmlFor="password"
-                      >
-                        Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="password"
-                          name="password"
-                          type={showPassword ? "text" : "password"}
-                          value={formData.password}
-                          onChange={handleChange}
-                          required
-                          minLength={8}
-                          className="w-full rounded-xl border border-gray-200 px-4 py-3 pr-12 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                          placeholder="Create a strong password"
-                        />
-                        <button
-                          type="button"
-                          className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
-                          onClick={() => setShowPassword((prev) => !prev)}
-                          aria-label={
-                            showPassword ? "Hide password" : "Show password"
-                          }
-                        >
-                          {showPassword ? (
-                            <EyeOff className="h-5 w-5" />
-                          ) : (
-                            <Eye className="h-5 w-5" />
-                          )}
-                        </button>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Use at least 8 characters with a mix of letters and
-                        numbers.
-                      </p>
-                    </div>
-                    <div className="flex-1">
-                      <label
-                        className="mb-1 block text-sm font-medium text-black"
-                        htmlFor="confirmPassword"
-                      >
-                        Confirm Password
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="confirmPassword"
-                          name="confirmPassword"
-                          type={showConfirmPassword ? "text" : "password"}
-                          value={formData.confirmPassword}
-                          onChange={handleChange}
-                          required
-                          minLength={8}
-                          className="w-full rounded-xl border border-gray-200 px-4 py-3 pr-12 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                          placeholder="Re-enter password"
-                        />
-                        <button
-                          type="button"
-                          className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
-                          onClick={() =>
-                            setShowConfirmPassword((prev) => !prev)
-                          }
-                          aria-label={
-                            showConfirmPassword
-                              ? "Hide password"
-                              : "Show password"
-                          }
-                        >
-                          {showConfirmPassword ? (
-                            <EyeOff className="h-5 w-5" />
-                          ) : (
-                            <Eye className="h-5 w-5" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {error && (
-                    <p className="rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-600">
-                      {error}
-                    </p>
-                  )}
-                  {success && (
-                    <p className="rounded-lg border border-green-100 bg-green-50 px-4 py-2 text-sm text-green-600">
-                      {success}
-                    </p>
-                  )}
-
-                  <button
-                    type="submit"
-                    disabled={isPending}
-                    className="w-full rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 py-3 font-semibold text-white shadow-lg shadow-blue-500/30 transition-all duration-300 hover:from-cyan-400 hover:to-indigo-700 disabled:cursor-not-allowed disabled:opacity-70"
-                  >
-                    {isPending ? "Creating account..." : "Join the experience"}
-                  </button>
-                </form>
-
-                <p className="mt-6 text-center text-sm text-slate-500">
-                  Already have an account?{" "}
-                  <Link
-                    href="/login"
-                    className="font-semibold text-blue-600 hover:text-blue-700"
-                  >
-                    Log in here
-                  </Link>
-                </p>
-              </div>
+            <div className="text-xs text-gray-500 text-center">
+              <p>Fields marked with <span className="text-red-500">*</span> are required</p>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="space-y-6">
+            <div className="text-center">
+              <p className="text-gray-600 mb-2">We sent a verification code to</p>
+              <p className="font-semibold text-gray-800">{form.phone}</p>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-3 text-center">
+                Enter 4-digit OTP
+              </label>
+              <div className="flex justify-center space-x-2 md:space-x-3" onPaste={handlePaste}>
+                {otpInputs.map((digit, index) => (
+                  <input
+                    key={index}
+                    ref={(el) => (otpRefs.current[index] = el)}
+                    type="text"
+                    inputMode="numeric"
+                    maxLength="1"
+                    value={digit}
+                    onChange={(e) => handleOtpChange(index, e.target.value)}
+                    onKeyDown={(e) => handleKeyDown(index, e)}
+                    className="w-12 h-12 md:w-14 md:h-14 text-center text-xl font-bold border-2 border-gray-300 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200 text-gray-800"
+                    autoComplete="one-time-code"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <button
+                onClick={handleVerifyOtp}
+                disabled={loading || form.otp.length !== 4}
+                className="w-full bg-gradient-to-r from-green-500 to-teal-500 text-white p-4 rounded-xl font-semibold hover:from-green-600 hover:to-teal-600 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <span className="flex items-center justify-center">
+                    <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    Verifying...
+                  </span>
+                ) : (
+                  "Verify OTP"
+                )}
+              </button>
+
+              <button
+                onClick={handleSendOtp}
+                disabled={loading}
+                className="w-full bg-gradient-to-r from-yellow-400 to-orange-500 text-white p-4 rounded-xl font-semibold hover:from-yellow-500 hover:to-orange-600 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                Resend OTP
+              </button>
+
+              <button
+                onClick={() => setStep(1)}
+                className="w-full text-gray-600 p-3 rounded-xl font-semibold hover:text-gray-800 transition-all duration-200 hover:bg-gray-50"
+              >
+                ← Back to Details
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
+    </div>
   );
-};
-
-export default SignupPage;
+}

@@ -23,3 +23,7 @@ CREATE INDEX idx_patient_appt_patient ON dental_patient_appointments(patient_id)
 CREATE INDEX idx_patient_appt_doctor ON dental_patient_appointments(doctor_id);
 CREATE INDEX idx_patient_appt_status ON dental_patient_appointments(status);
 CREATE INDEX idx_patient_appt_start ON dental_patient_appointments(appointment_start);
+
+ALTER TABLE dental_patient_appointments
+MODIFY appointment_type ENUM('Consultation', 'Follow up', 'Procedure', 'Emergency'),
+MODIFY status ENUM('Scheduled', 'Completed', 'Cancelled', 'No Show', 'Rescheduled');

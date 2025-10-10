@@ -1,212 +1,346 @@
 "use client";
-
-import React, { useState, useTransition } from "react";
-import Link from "next/link";
-import { Eye, EyeOff, ShieldCheck, Sparkles } from "lucide-react";
-import Header from "../components/Header";
-import useAuthStore from "../store/authStore";
+import { useState, useEffect, useRef } from "react";
+import axios from "axios";
+import toast, { Toaster } from "react-hot-toast";
 import { useRouter } from "next/navigation";
+import useAuthStore from "../store/authStore";
+import Header from "../components/Header";
 
-const LoginPage = () => {
-  const [formData, setFormData] = useState({
-    identifier: "",
-    password: "",
-  });
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [isPending, startTransition] = useTransition();
-  const [showPassword, setShowPassword] = useState(false);
-  const setUser = useAuthStore((state) => state.setUser);
+export default function LoginPage() {
+  const [phone, setPhone] = useState("");
+  const [otp, setOtp] = useState("");
+  const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [otpInputs, setOtpInputs] = useState(["", "", "", ""]);
+  const otpRefs = useRef([]);
   const router = useRouter();
+  const setUser = useAuthStore((state) => state.setUser);
 
-  const handleChange = (event) => {
-    const { name, value } = event.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value,
-    }));
+  // Initialize OTP refs
+  useEffect(() => {
+    otpRefs.current = otpRefs.current.slice(0, 4); // only 4 input refs
+  }, []);
+
+  // OTP Auto-fill handling
+  const handleOtpChange = (index, value) => {
+    if (!/^\d?$/.test(value)) return;
+
+    const newOtpInputs = [...otpInputs];
+    newOtpInputs[index] = value;
+    setOtpInputs(newOtpInputs);
+
+    // Auto-focus next input for 4 digits
+    if (value && index < 3) {
+      otpRefs.current[index + 1]?.focus();
+    }
+
+    // Update otp state
+    const otpValue = newOtpInputs.join("");
+    setOtp(otpValue);
   };
 
-  const handleSubmit = async (event) => {
-    event.preventDefault();
-    setError("");
-    setSuccess("");
+  const handleKeyDown = (index, e) => {
+    if (e.key === "Backspace" && !otpInputs[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
 
-    startTransition(async () => {
-      try {
-        const response = await fetch("/api/user/login", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            identifier: formData.identifier.trim(),
-            password: formData.password,
-          }),
-        });
-        const data = await response.json();
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const pastedData = e.clipboardData.getData("text").slice(0, 4); // max 4 digits
+    if (/^\d+$/.test(pastedData)) {
+      const pastedArray = pastedData.split("");
+      const newOtpInputs = [...otpInputs];
+      pastedArray.forEach((digit, index) => {
+        if (index < 4) newOtpInputs[index] = digit; // fill only 4 inputs
+      });
+      setOtpInputs(newOtpInputs);
+      setOtp(newOtpInputs.join(""));
 
-        if (!response.ok) {
-          throw new Error(data?.message || "Failed to sign in");
-        }
+      // Focus the next empty input or last input
+      const nextIndex = Math.min(pastedData.length, 3);
+      otpRefs.current[nextIndex]?.focus();
 
-        setUser(data?.user ?? null);
-        setSuccess(data?.message || "Login successful! Redirecting...");
-        setFormData({ identifier: "", password: "" });
-        router.push("/dashboard");
+      toast.success("OTP pasted!");
+    }
+  };
 
-      } catch (err) {
-        setError(err.message || "Something went wrong during login");
+  // Step 1️⃣: Check phone in DB, then send OTP via MSG91
+  const handleSendOtp = async () => {
+    if (!phone.trim()) return toast.error("Please enter your phone number");
+    if (phone.trim().length !== 10)
+      return toast.error("Phone number must be 10 digits");
+
+    try {
+      setLoading(true);
+      // 1. Check if phone exists
+      const checkRes = await axios.post("/api/users/login", {
+        phone: phone.trim(),
+      });
+
+      if (checkRes.data.status === "notfound") {
+        toast.error("Phone number not found. Please sign up first!");
+        setTimeout(() => router.push("/signup"), 1500);
+        return;
       }
-    });
+
+      // 2. Send OTP via MSG91
+      const otpRes = await axios.post("/api/users/send-otp", {
+        mobile: phone.trim(),
+      });
+
+      if (otpRes.data.success) {
+        toast.success("OTP sent successfully!");
+        setStep(2);
+      } else {
+        toast.error(otpRes.data.error || "Failed to send OTP");
+      }
+    } catch (err) {
+      console.error("OTP send error:", err);
+      toast.error("Error sending OTP");
+    } finally {
+      setLoading(false);
+    }
   };
+
+  // Step 2️⃣: Verify OTP using MSG91
+
+  const handleVerifyOtp = async () => {
+    if (otp.length !== 4) return toast.error("Please enter 4-digit OTP");
+
+    try {
+      setLoading(true);
+      const res = await axios.post("/api/users/verify-otp", {
+        mobile: phone.trim(),
+        otp: otp.trim(),
+      });
+
+      if (res.data.success && res.data.otpVerified) {
+        const user = res.data.user;
+        if (!user) return toast.error("Login success but user missing");
+        toast.success("Login successful");
+        setUser(user);
+        // navigate to dashboard
+        router.push("/dashboard");
+      } else {
+        toast.error(res.data.error || "Invalid OTP");
+      }
+    } catch (err) {
+      console.error("verify-otp error:", {
+        message: err.message,
+        status: err.response?.status,
+        data: err.response?.data,
+      });
+      toast.error(err.response?.data?.error || "Error verifying OTP");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div>
       <Header />
-      <div className="relative min-h-screen overflow-hidden bg-white">
-        <div
-          className="pointer-events-none absolute inset-0 opacity-50"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 20% 20%, rgba(56,189,248,0.25), transparent 45%), " +
-              "radial-gradient(circle at 80% 0%, rgba(99,102,241,0.3), transparent 40%), " +
-              "radial-gradient(circle at 50% 80%, rgba(236,72,153,0.2), transparent 45%)",
+      <div className="min-h-screen flex items-center justify-center bg-[url('/bg1.JPG')] p-4">
+        <Toaster
+          position="top-center"
+          toastOptions={{
+            duration: 4000,
+            style: {
+              background: "#363636",
+              color: "#fff",
+            },
           }}
         />
-        <div className="pointer-events-none absolute inset-0 bg-[url('https://images.pexels.com/photos/305566/pexels-photo-305566.jpeg?auto=compress&cs=tinysrgb&w=1920&h=1080&fit=crop')] bg-cover bg-center opacity-10" />
-        <div className="pointer-events-none absolute inset-0 bg-white" />
 
-        <div className="relative z-10 flex min-h-screen items-center justify-center px-4 py-16">
-          <div className="w-full max-w-5xl grid grid-cols-1 overflow-hidden rounded-[32px] border border-white/10 bg-white/5 backdrop-blur-xl shadow-[0_40px_80px_rgba(15,23,42,0.65)] lg:grid-cols-2">
-            <div className="hidden flex-col justify-between bg-gradient-to-br from-slate-900/70 via-blue-900/60 to-cyan-500/30 p-12 text-white lg:flex">
+        <div className="bg-white shadow-2xl rounded-3xl p-6 md:p-8 w-full max-w-md border border-blue-100">
+          {/* Medical Branding */}
+          <div className="text-center mb-6">
+            <div className="w-16 h-16 bg-gradient-to-r from-blue-500 to-teal-500 rounded-full flex items-center justify-center mx-auto mb-4">
+              <svg
+                className="w-8 h-8 text-white"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M19 21l-7-5-7 5V5a2 2 0 012-2h10a2 2 0 012 2v16z"
+                />
+              </svg>
+            </div>
+            <h1 className="text-2xl md:text-3xl font-bold text-gray-800">
+              {step === 1 ? "Welcome Back" : "Verify Identity"}
+            </h1>
+            <p className="text-gray-600 mt-2 text-sm md:text-base">
+              {step === 1
+                ? "Access your medical dashboard"
+                : "Enter verification code"}
+            </p>
+          </div>
+
+          {step === 1 ? (
+            <div className="space-y-6">
               <div>
-                <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-sm uppercase tracking-[0.35em] text-cyan-100">
-                  <Sparkles className="h-4 w-4" /> Elite Access
-                </span>
-                <h2 className="mt-8 text-4xl font-semibold leading-tight">
-                  Welcome back to concierge dental care.
-                </h2>
-                <p className="mt-4 text-sm leading-relaxed text-slate-100/90">
-                  Sign in to manage your appointments, track tailored treatment plans, and stay in sync with our specialists.
-                </p>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Phone Number
+                </label>
+                <input
+                  type="tel"
+                  placeholder="9876543210"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  className="w-full p-4 border-2 border-gray-200 rounded-xl focus:border-blue-500 focus:ring-2 focus:ring-blue-200 transition-all duration-200 text-lg text-black placeholder-gray-400"
+                />
               </div>
 
-              <div className="space-y-6">
-                <div className="flex items-center gap-4">
-                  <div className="rounded-2xl bg-white/10 p-3">
-                    <ShieldCheck className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium">Premium Assurance</h3>
-                    <p className="text-sm text-slate-100/80">
-                      Secure records with end-to-end protection and verified practitioners.
-                    </p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-4">
-                  <div className="rounded-2xl bg-white/10 p-3">
-                    <Sparkles className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <h3 className="font-medium">Tailored Experience</h3>
-                    <p className="text-sm text-slate-100/80">
-                      Personalized reminders, concierge scheduling, and curated care insights.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
+              <button
+                onClick={handleSendOtp}
+                disabled={loading || !phone.trim()}
+                className="w-full bg-gradient-to-r from-blue-500 to-teal-500 text-white p-4 rounded-xl font-semibold hover:from-blue-600 hover:to-teal-600 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {loading ? (
+                  <span className="flex items-center justify-center">
+                    <svg
+                      className="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
+                      xmlns="http://www.w3.org/2000/svg"
+                      fill="none"
+                      viewBox="0 0 24 24"
+                    >
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                      ></circle>
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      ></path>
+                    </svg>
+                    Sending OTP...
+                  </span>
+                ) : (
+                  "Send OTP"
+                )}
+              </button>
 
-            <div className="relative overflow-hidden bg-white/95 px-8 py-10 lg:px-12 lg:py-14">
-              <div className="absolute inset-0 -z-10 bg-gradient-to-br from-white/70 to-white/30" />
-              <div className="mx-auto max-w-md">
-                <div className="text-center">
-                  <h1 className="text-3xl font-semibold text-slate-900">Sign in to continue</h1>
-                  <p className="mt-3 text-sm text-slate-500">
-                    Access your premium dental concierge dashboard.
-                  </p>
-                </div>
-
-                <form onSubmit={handleSubmit} className="mt-8 space-y-5">
-                  <div>
-                    <label className="mb-1 block text-sm font-medium text-black" htmlFor="identifier">
-                      Email Address or Mobile Number
-                    </label>
-                    <input
-                      id="identifier"
-                      name="identifier"
-                      type="text"
-                      value={formData.identifier}
-                      onChange={handleChange}
-                      required
-                      className="w-full rounded-xl border border-gray-200 px-4 py-3 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                      placeholder="you@example.com"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="mb-1 block text-sm font-medium text-black" htmlFor="password">
-                      Password
-                    </label>
-                    <div className="relative">
-                      <input
-                        id="password"
-                        name="password"
-                        type={showPassword ? "text" : "password"}
-                        value={formData.password}
-                        onChange={handleChange}
-                        required
-                        minLength={8}
-                        className="w-full rounded-xl border border-gray-200 px-4 py-3 pr-12 text-sm shadow-inner focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 text-black"
-                        placeholder="Enter your password"
-                      />
-                      <button
-                        type="button"
-                        className="absolute inset-y-0 right-3 flex items-center text-slate-400 hover:text-slate-600"
-                        onClick={() => setShowPassword((prev) => !prev)}
-                        aria-label={showPassword ? "Hide password" : "Show password"}
-                      >
-                        {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
-                      </button>
-                    </div>
-                    <p className="mt-1 text-xs text-slate-400">
-                      Use the secure password created during signup.
-                    </p>
-                  </div>
-
-                  {error && (
-                    <p className="rounded-lg border border-red-100 bg-red-50 px-4 py-2 text-sm text-red-600">
-                      {error}
-                    </p>
-                  )}
-                  {success && (
-                    <p className="rounded-lg border border-green-100 bg-green-50 px-4 py-2 text-sm text-green-600">
-                      {success}
-                    </p>
-                  )}
-
+              <div className="text-center pt-4 border-t border-gray-200">
+                <p className="text-gray-600 text-sm">
+                  First time here?{" "}
                   <button
-                    type="submit"
-                    disabled={isPending}
-                    className="w-full rounded-xl bg-gradient-to-r from-blue-500 via-indigo-600 to-purple-600 py-3 font-semibold text-white shadow-lg shadow-indigo-500/30 transition-all duration-300 hover:from-blue-400 hover:to-purple-700 disabled:cursor-not-allowed disabled:opacity-70"
+                    onClick={() => router.push("/signup")}
+                    className="text-blue-600 font-semibold hover:text-blue-700 underline transition-colors duration-200"
                   >
-                    {isPending ? "Signing in..." : "Log In"}
+                    Create an account
                   </button>
-                </form>
-
-                <p className="mt-6 text-center text-sm text-slate-500">
-                  Don&apos;t have an account?{" "}
-                  <Link href="/signup" className="font-semibold text-blue-600 hover:text-blue-700">
-                    Create one now
-                  </Link>
                 </p>
               </div>
             </div>
+          ) : (
+            <div className="space-y-6">
+              <div className="text-center">
+                <p className="text-gray-600 mb-2">Verification code sent to</p>
+                <p className="font-semibold text-gray-800 text-lg">{phone}</p>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-3 text-center">
+                  Enter 4-digit OTP
+                </label>
+                <div
+                  className="flex justify-center space-x-2 md:space-x-3"
+                  onPaste={handlePaste}
+                >
+                  {otpInputs.map((digit, index) => (
+                    <input
+                      key={index}
+                      ref={(el) => (otpRefs.current[index] = el)}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength="1"
+                      value={digit}
+                      onChange={(e) => handleOtpChange(index, e.target.value)}
+                      onKeyDown={(e) => handleKeyDown(index, e)}
+                      className="w-12 h-12 md:w-14 md:h-14 text-center text-xl font-bold text-black border-2 border-gray-300 rounded-xl focus:border-green-500 focus:ring-2 focus:ring-green-200 transition-all duration-200"
+                      autoComplete="one-time-code"
+                    />
+                  ))}
+                </div>
+                <p className="text-center text-xs text-gray-500 mt-3">
+                  Paste OTP or use WebOTP for auto-fill
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <button
+                  onClick={handleVerifyOtp}
+                  disabled={loading || otp.length !== 4}
+                  className="w-full bg-gradient-to-r from-green-500 to-teal-500 text-white p-4 rounded-xl font-semibold hover:from-green-600 hover:to-teal-600 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {loading ? (
+                    <span className="flex items-center justify-center">
+                      <svg
+                        className="animate-spin -ml-1 mr-3 h-5 w-5 text-white"
+                        xmlns="http://www.w3.org/2000/svg"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        ></circle>
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                        ></path>
+                      </svg>
+                      Verifying...
+                    </span>
+                  ) : (
+                    "Verify & Login"
+                  )}
+                </button>
+
+                <button
+                  onClick={handleSendOtp}
+                  disabled={loading}
+                  className="w-full bg-gradient-to-r from-yellow-400 to-orange-500 text-white p-4 rounded-xl font-semibold hover:from-yellow-500 hover:to-orange-600 transition-all duration-200 shadow-lg hover:shadow-xl disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Resend OTP
+                </button>
+
+                <button
+                  onClick={() => {
+                    setStep(1);
+                    setOtp("");
+                    setOtpInputs(["", "", "", "", "", ""]);
+                  }}
+                  className="w-full text-gray-600 p-3 rounded-xl font-semibold hover:text-gray-800 transition-all duration-200 hover:bg-gray-50"
+                >
+                  ← Change Phone Number
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Security Notice */}
+          <div className="mt-6 p-3 bg-blue-50 rounded-lg border border-blue-200">
+            <p className="text-xs text-blue-700 text-center">
+              🔒 Your medical data is protected with enterprise-grade security
+            </p>
           </div>
         </div>
       </div>
     </div>
   );
-};
-
-export default LoginPage;
+}
