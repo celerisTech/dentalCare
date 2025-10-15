@@ -1,9 +1,9 @@
-// app/api/users/verify-otp/route.js
 import { NextResponse } from "next/server";
 import { query } from "../../config/db";
 
 const otpStore = global.__otpStore || (global.__otpStore = new Map());
 
+// Fetch user by mobile (login only)
 async function getUserByMobile(mobile) {
   const [rows] = await query(
     `SELECT
@@ -29,13 +29,17 @@ export async function POST(request) {
     if (!mobile || !otp) {
       return NextResponse.json({ success: false, error: "Mobile and OTP required" }, { status: 400 });
     }
+
     if (!/^\d{10}$/.test(String(mobile))) {
-      return NextResponse.json({ success: false, error: "Invalid mobile" }, { status: 400 });
+      return NextResponse.json({ success: false, error: "Invalid mobile number" }, { status: 400 });
     }
 
     const authKey = process.env.MSG91_AUTH_KEY;
+
+    // ===========================
+    // 1️⃣ Local/mock OTP verification (development)
+    // ===========================
     if (!authKey) {
-      // Local/mock verification using in-memory store
       const record = otpStore.get(String(mobile));
       if (!record) {
         return NextResponse.json({ success: false, otpVerified: false, error: "OTP not found" }, { status: 400 });
@@ -48,15 +52,22 @@ export async function POST(request) {
         return NextResponse.json({ success: false, otpVerified: false, error: "Invalid OTP" }, { status: 400 });
       }
 
-      const user = await getUserByMobile(mobile);
-      if (!user) return NextResponse.json({ success: false, otpVerified: false, error: "User not found" }, { status: 404 });
+      // OTP valid → delete record
+      otpStore.delete(String(mobile));
 
-      // success
-      otpStore.delete(String(mobile)); // one-time
-      return NextResponse.json({ success: true, otpVerified: true, mock: true, user });
+      // Check if user exists (login)
+      const user = await getUserByMobile(mobile);
+      if (user) {
+        return NextResponse.json({ success: true, otpVerified: true, user, mock: true });
+      }
+
+      // Signup case (user not exist)
+      return NextResponse.json({ success: true, otpVerified: true, mock: true });
     }
 
-    // If MSG91 authKey exists, verify via provider
+    // ===========================
+    // 2️⃣ MSG91 OTP verification
+    // ===========================
     const resp = await fetch("https://control.msg91.com/api/v5/otp/verify", {
       method: "POST",
       headers: {
@@ -73,20 +84,35 @@ export async function POST(request) {
     const normalizedMessage = String(data?.message || text || "").toLowerCase();
     const isSuccess = data?.type === "success" || normalizedMessage.includes("already verified") || resp.ok;
 
-    if (isSuccess) {
-      const user = await getUserByMobile(mobile);
-      if (!user) {
-        return NextResponse.json({ success: false, otpVerified: false, error: "User not found" }, { status: 404 });
-      }
-      return NextResponse.json({ success: true, otpVerified: true, alreadyVerified: normalizedMessage.includes("already verified"), user });
+    if (!isSuccess) {
+      return NextResponse.json({
+        success: false,
+        otpVerified: false,
+        error: data?.message || text || "Invalid OTP",
+        providerStatus: resp.status,
+      }, { status: resp.status || 400 });
     }
 
-    // provider returned error
-    console.warn("MSG91 verify returned error:", resp.status, text);
-    return NextResponse.json({ success: false, otpVerified: false, error: data?.message || text || "Invalid OTP", providerStatus: resp.status }, { status: resp.status || 400 });
+    // OTP valid → check user
+    const user = await getUserByMobile(mobile);
+    if (user) {
+      return NextResponse.json({
+        success: true,
+        otpVerified: true,
+        alreadyVerified: normalizedMessage.includes("already verified"),
+        user,
+      });
+    }
+
+    // Signup case (user not exist)
+    return NextResponse.json({
+      success: true,
+      otpVerified: true,
+      alreadyVerified: normalizedMessage.includes("already verified"),
+    });
+
   } catch (err) {
     console.error("verify-otp error:", err);
-    // Try fallback: if DB has user, let them proceed (optional) — here we return 500
-    return NextResponse.json({ success: false, error: "Server error verifying OTP" }, { status: 500 });
+    return NextResponse.json({ success: false, otpVerified: false, error: "Server error verifying OTP" }, { status: 500 });
   }
 }

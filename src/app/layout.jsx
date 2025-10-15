@@ -19,15 +19,28 @@ export const metadata = {
   },
 };
 
+// export default function RootLayout({ children }) {
+//   return (
+//     <html lang="en">
+//       <body
+//         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+//       >
+//         {children}
+//       </body>
+//       <Footer />
+//     </html>
+//   );
+// }
 export default function RootLayout({ children }) {
   return (
     <html lang="en">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
-      >
+      <body className="antialiased">
+        {/* Main content */}
         {children}
+
+        {/* ✅ Footer belongs inside body */}
+        <Footer />
       </body>
-      <Footer />
     </html>
   );
 }

@@ -18,6 +18,9 @@
     --foreground: #ededed;
   }
 }
+html {
+  scroll-padding-top: 2rem; /* Adjust based on header height (h-20 = 5rem = 80px) */
+}
 
 body {
   background: var(--background);

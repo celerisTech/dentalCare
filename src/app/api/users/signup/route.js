@@ -122,17 +122,92 @@
 //     return NextResponse.json({ error: "Failed to register user" }, { status: 500 });
 //   }
 // }
+// import { NextResponse } from "next/server";
+// import mysql from "mysql2/promise";
+
+// export async function POST(request) {
+//   const { firstName, lastName, email, phone } = await request.json();
+
+//   if (!firstName || !lastName || !email || !phone) {
+//     return NextResponse.json({ error: "All fields required" }, { status: 400 });
+//   }
+
+//   try {
+//     const connection = await mysql.createConnection({
+//       host: process.env.DB_HOST,
+//       user: process.env.DB_USER,
+//       password: process.env.DB_PASS,
+//       database: process.env.DB_NAME,
+//     });
+
+//     const [existing] = await connection.execute(
+//       "SELECT * FROM dental_users WHERE phone = ?",
+//       [phone]
+//     );
+
+//     if (existing.length > 0) {
+//       await connection.end();
+//       return NextResponse.json({ error: "User already exists, login instead." }, { status: 409 });
+//     }
+
+//     await connection.execute(
+//       `INSERT INTO dental_users (full_name, email, phone, role, is_active, created_at, updated_at)
+//        VALUES (?, ?, ?, 'patient', 1, NOW(), NOW())`,
+//       [`${firstName} ${lastName}`, email, phone]
+//     );
+
+//     await connection.end();
+
+//     return NextResponse.json({ success: true });
+//   } catch (err) {
+//     console.error("Signup error:", err);
+//     return NextResponse.json({ error: "Signup failed" }, { status: 500 });
+//   }
+// }
 import { NextResponse } from "next/server";
 import mysql from "mysql2/promise";
+import fs from "fs";
+import path from "path";
 
 export async function POST(request) {
-  const { firstName, lastName, email, phone } = await request.json();
-
-  if (!firstName || !lastName || !email || !phone) {
-    return NextResponse.json({ error: "All fields required" }, { status: 400 });
-  }
-
   try {
+    const formData = await request.formData();
+    
+    const firstName = formData.get("firstName");
+    const lastName = formData.get("lastName");
+    const email = formData.get("email");
+    const phone = formData.get("phone");
+    const location = formData.get("location");
+    const imageFile = formData.get("image");
+
+    if (!firstName || !phone) {
+      return NextResponse.json({ error: "First name and phone are required" }, { status: 400 });
+    }
+
+    let imageUrl = null;
+
+    // Handle image upload
+    if (imageFile && imageFile.size > 0) {
+      const uploadsDir = path.join(process.cwd(), "public", "uploads", "patient_profile");
+      
+      // Create directory if it doesn't exist
+      if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+      }
+
+      // Generate unique filename
+      const fileExtension = path.extname(imageFile.name);
+      const fileName = `patient_${phone}_${Date.now()}${fileExtension}`;
+      const filePath = path.join(uploadsDir, fileName);
+
+      // Convert file to buffer and save
+      const bytes = await imageFile.arrayBuffer();
+      const buffer = Buffer.from(bytes);
+      fs.writeFileSync(filePath, buffer);
+
+      imageUrl = `/uploads/patient_profile/${fileName}`;
+    }
+
     const connection = await mysql.createConnection({
       host: process.env.DB_HOST,
       user: process.env.DB_USER,
@@ -140,6 +215,7 @@ export async function POST(request) {
       database: process.env.DB_NAME,
     });
 
+    // Check if user already exists
     const [existing] = await connection.execute(
       "SELECT * FROM dental_users WHERE phone = ?",
       [phone]
@@ -150,10 +226,11 @@ export async function POST(request) {
       return NextResponse.json({ error: "User already exists, login instead." }, { status: 409 });
     }
 
+    // Insert new user
     await connection.execute(
-      `INSERT INTO dental_users (full_name, email, phone, role, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, 'patient', 1, NOW(), NOW())`,
-      [`${firstName} ${lastName}`, email, phone]
+      `INSERT INTO dental_users (full_name, email, phone, role, image_url, location, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, 'patient', ?, ?, 1, NOW(), NOW())`,
+      [`${firstName} ${lastName}`, email || null, phone, imageUrl, location || null]
     );
 
     await connection.end();
